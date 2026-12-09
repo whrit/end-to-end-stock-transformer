@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import tarfile
 import tempfile
@@ -375,6 +376,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
 # ------------------------------------------------------------------ vast.ai
 
 VAST_API = "https://console.vast.ai/api/v0"
+VAST_API_V1 = "https://console.vast.ai/api/v1"
 # Minimal NVIDIA image: no torch or CUDA libraries of its own (the job installs
 # torch and its CUDA runtime from uv.lock), but it carries NVIDIA's container
 # settings. Its NVIDIA_REQUIRE_CUDA must not exceed the host driver floor
@@ -455,9 +457,9 @@ def _vast_key() -> str:
     return key
 
 
-def _vast(method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _vast(method: str, path: str, body: Optional[Dict[str, Any]] = None, api: str = VAST_API) -> Dict[str, Any]:
     request = urllib.request.Request(
-        VAST_API + path,
+        api + path,
         data=None if body is None else json.dumps(body).encode("utf-8"),
         method=method,
         headers={
@@ -607,7 +609,15 @@ def _ask_filters(filters: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _instances() -> List[Dict[str, Any]]:
-    return list(_vast("GET", "/instances/?owner=me").get("instances", []))
+    """Your instances, all pages of the v1 list (v0 ``/instances/`` returns HTTP 410)."""
+    instances: List[Dict[str, Any]] = []
+    query = {"limit": 25}  # type: Dict[str, Any]
+    while True:
+        page = _vast("GET", "/instances/?" + urllib.parse.urlencode(query), api=VAST_API_V1)
+        instances += page.get("instances", [])
+        if not page.get("next_token"):
+            return instances
+        query["after_token"] = page["next_token"]
 
 
 def cmd_instances(args: argparse.Namespace) -> int:
